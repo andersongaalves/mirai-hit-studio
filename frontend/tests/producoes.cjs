@@ -27,7 +27,7 @@ const pageHtml = `<!doctype html><html><head><link rel="stylesheet" href="/css/m
 <input id="producoes-search"><select id="producoes-status-filter"><option value="todos">Todos</option><option value="aguardando_inicio">Aguardando</option><option value="em_producao">Produção</option><option value="revisao">Revisão</option><option value="finalizado">Finalizado</option><option value="entregue">Entregue</option></select><select id="producoes-prazo-filter"><option value="todos">Todos</option><option value="atrasado">Atrasado</option><option value="proximo">Próximo</option><option value="sem_prazo">Sem prazo</option></select><button id="producoes-clear-filters" class="hidden">Limpar filtros</button>
 <p id="producoes-summary"></p>
 <div id="producoes-list"></div>
-<div id="modal-producao" class="hidden" aria-labelledby="prod_titulo"><div class="modal-content producao-modal-content"><div class="producao-modal-header"><div><span id="prod_id"></span><h2 id="prod_titulo"></h2></div><button aria-label="Fechar detalhes">Fechar</button></div><span id="prod_cliente"></span><span id="prod_email"></span><span id="prod_servico"></span><span id="prod_data"></span><select id="prod_status"></select><span id="prod_produtor"></span><input id="prod_prazo" type="datetime-local"><span id="prod_prazo_status"></span><span id="prod_orcamento"></span><span id="prod_proposta"></span><div id="prod_etapas"></div><div class="producao-add-etapa"><input id="prod_nova_etapa"><button id="btn-add-etapa">Adicionar etapa</button></div><div id="prod_cotas"></div><div id="prod_politicas"></div><div id="prod_antes_depois" hidden></div><div id="prod_arquivos"></div><form id="prod_arquivo_form"><select id="prod_arquivo_tipo"><option value="material">Material</option></select><input id="prod_arquivo_input" type="file"><select id="prod_arquivo_substitui"></select><input id="prod_arquivo_produtor" type="checkbox"><input id="prod_arquivo_cliente" type="checkbox"><button id="prod_arquivo_enviar">Enviar arquivo</button></form><div id="prod_repasse_resumo"></div><input id="prod_repasse_valor" type="number"><input id="prod_repasse_referencia"><select id="prod_repasse_comprovante"></select><button id="prod_repasse_salvar">Definir repasse</button><button id="prod_repasse_liberar" class="hidden">Liberar repasse</button><button id="prod_repasse_pagar" class="hidden">Registrar pagamento</button><textarea id="prod_observacoes"></textarea><button id="btn-save-observacoes">Salvar observações</button><button id="btn-save-prazo">Salvar prazo</button></div></div>
+<div id="modal-producao" class="hidden" aria-labelledby="prod_titulo"><div class="modal-content producao-modal-content"><div class="producao-modal-header"><div><span id="prod_id"></span><h2 id="prod_titulo"></h2></div><button aria-label="Fechar detalhes">Fechar</button></div><span id="prod_cliente"></span><span id="prod_email"></span><span id="prod_servico"></span><span id="prod_data"></span><select id="prod_status"></select><span id="prod_produtor"></span><select id="prod_produtor_select"></select><button id="btn-save-produtor">Salvar responsável</button><input id="prod_prazo" type="datetime-local"><span id="prod_prazo_status"></span><span id="prod_orcamento"></span><span id="prod_proposta"></span><div id="prod_etapas"></div><div class="producao-add-etapa"><input id="prod_nova_etapa"><button id="btn-add-etapa">Adicionar etapa</button></div><div id="prod_cotas"></div><div id="prod_politicas"></div><div id="prod_antes_depois" hidden></div><div id="prod_arquivos"></div><form id="prod_arquivo_form"><select id="prod_arquivo_tipo"><option value="material">Material</option></select><input id="prod_arquivo_input" type="file"><select id="prod_arquivo_substitui"></select><input id="prod_arquivo_produtor" type="checkbox"><input id="prod_arquivo_cliente" type="checkbox"><button id="prod_arquivo_enviar">Enviar arquivo</button></form><div id="prod_repasse_resumo"></div><input id="prod_repasse_valor" type="number"><input id="prod_repasse_referencia"><select id="prod_repasse_comprovante"></select><button id="prod_repasse_salvar">Definir repasse</button><button id="prod_repasse_liberar" class="hidden">Liberar repasse</button><button id="prod_repasse_pagar" class="hidden">Registrar pagamento</button><textarea id="prod_observacoes"></textarea><button id="btn-save-observacoes">Salvar observações</button><button id="btn-save-prazo">Salvar prazo</button></div></div>
 <script type="module">localStorage.setItem('mirai.auth.admin.access_token','test-token'); const module = await import('/js/admin/producoes/producoes.js'); window.productionModule = module; await module.initProducoes();</script>
 </body></html>`;
 
@@ -68,6 +68,7 @@ const pageHtml = `<!doctype html><html><head><link rel="stylesheet" href="/css/m
     ];
     const files = [{ id: 8, producao_id: 1, tipo: 'material', nome_exibicao: '<b>material</b>.pdf', tamanho_bytes: 800, versao: 1, visivel_produtor: true, visivel_cliente: false }];
 
+    const producerBodies = [];
     const context = await browser.newContext();
     const page = await context.newPage();
     page.on('pageerror', (error) => errors.push(error.message));
@@ -83,7 +84,7 @@ const pageHtml = `<!doctype html><html><head><link rel="stylesheet" href="/css/m
         if (url.pathname === '/clientes') return route.fulfill({ json: [{ id: 9, nome: 'Cliente direto', email: 'direto@example.invalid' }] });
         if (url.pathname === '/servicos') return route.fulfill({ json: [{ id: 5, nome: 'Mixagem' }] });
         if (url.pathname === '/catalogo/combos') return route.fulfill({ json: [{ id: 5, nome: 'Mix + Master', ativo: true }, { id: 6, nome: 'Inativo', ativo: false }] });
-        if (url.pathname === '/usuarios/produtores') return route.fulfill({ json: [{ id: 3, username: 'Produtor direto' }] });
+        if (url.pathname === '/usuarios/produtores') return route.fulfill({ json: [{ id: 1, username: 'Produtor atual' }, { id: 3, username: 'Produtor direto' }] });
         if (url.pathname === '/producoes/direta') {
             const payload = route.request().postDataJSON();
             assert.equal(payload.cliente_id, 9);
@@ -177,7 +178,7 @@ const pageHtml = `<!doctype html><html><head><link rel="stylesheet" href="/css/m
             payout = { ...payout, ...route.request().postDataJSON() };
             return route.fulfill({ json: payout });
         }
-        const match = url.pathname.match(/^\/producoes\/(\d+)(?:\/(status|etapas|prazo|observacoes))?$/);
+        const match = url.pathname.match(/^\/producoes\/(\d+)(?:\/(status|etapas|prazo|observacoes|produtor))?$/);
         if (!match) return route.fulfill({ status: 404, json: { detail: 'Não encontrado' } });
         const item = productions.find((entry) => entry.id === Number(match[1]));
         if (!item) return route.fulfill({ status: 404, json: { detail: 'Produção não encontrada' } });
@@ -191,6 +192,12 @@ const pageHtml = `<!doctype html><html><head><link rel="stylesheet" href="/css/m
         if (match[2] === 'etapas') item.etapas = payload.etapas;
         if (match[2] === 'prazo') item.prazo_entrega = payload.prazo_entrega;
         if (match[2] === 'observacoes') item.observacoes = payload.observacoes;
+        if (match[2] === 'produtor') {
+            producerBodies.push(payload);
+            item.produtor_id = payload.produtor_id;
+            item.produtor_nome = payload.produtor_id === 3 ? 'Produtor direto' : 'Produtor atual';
+            if (payout) payout = { ...payout, produtor_id: payload.produtor_id };
+        }
         return route.fulfill({ json: item });
     });
 
@@ -270,6 +277,24 @@ const pageHtml = `<!doctype html><html><head><link rel="stylesheet" href="/css/m
         await page.keyboard.press('Escape');
         await page.waitForFunction(() => document.getElementById('modal-producao').classList.contains('hidden'));
         assert.equal(await desktopOpener.evaluate((element) => element === document.activeElement), true);
+
+        await desktopOpener.click();
+        await page.waitForFunction(() => !document.getElementById('modal-producao').classList.contains('hidden'));
+        // The responsible producer can be transferred after a confirmation.
+        await page.waitForFunction(() => document.getElementById('prod_produtor_select').options.length === 2);
+        assert.equal(await page.locator('#prod_produtor_select').inputValue(), '1');
+        await page.locator('#prod_produtor_select').selectOption('3');
+        await armConfirm(page, { accept: false });
+        await page.locator('#btn-save-produtor').click();
+        await page.waitForTimeout(100);
+        assert.equal(producerBodies.length, 0);
+        await armConfirm(page, {});
+        await page.locator('#btn-save-produtor').click();
+        await page.waitForFunction(() => document.getElementById('prod_produtor').textContent === 'Produtor direto');
+        assert.deepEqual(producerBodies, [{ produtor_id: 3 }]);
+        assert.equal(await page.locator('#prod_produtor_select').inputValue(), '3');
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => document.getElementById('modal-producao').classList.contains('hidden'));
 
         await page.setViewportSize({ width: 320, height: 700 });
         const mobileOpener = page.locator('.producao-card').first().getByRole('button', { name: 'Ver detalhes' });

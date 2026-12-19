@@ -21,6 +21,7 @@ TEXTOS = {
     "nova_previa": "Uma nova prévia foi enviada para você.",
     "nova_entrega": "Uma entrega final foi enviada. Consulte os arquivos da produção.",
     "etapa_concluida": "Uma etapa da produção foi concluída.",
+    "producao_atribuida": "Você agora é o produtor responsável por esta produção.",
     "pagamento_confirmado": "Pagamento confirmado. Consulte o financeiro do seu projeto.",
     "proposta_enviada": "Você recebeu uma proposta do estúdio.",
     "revisao_liberada": "Uma revisão foi liberada para a sua produção.",

@@ -16,6 +16,7 @@ from schemas.producao import (
     ProducaoEtapasUpdate,
     ProducaoPrazoUpdate,
     ProducaoObservacoesUpdate,
+    ProducaoProdutorUpdate,
 )
 
 from crud import crud_producao
@@ -23,7 +24,7 @@ from models.orcamento import OrcamentoModel
 from models.producao import ProducaoModel
 from models.proposta import PropostaModel
 from models.usuario import UsuarioModel
-from services import audit_service, producao_direta_service
+from services import audit_service, producao_direta_service, producao_produtor_service
 
 router = APIRouter(prefix="/producoes", tags=["Produções"])
 
@@ -179,4 +180,26 @@ def atualizar_observacoes(
     )
     if not producao:
         raise HTTPException(status_code=404, detail="Produção não encontrada")
+    return crud_producao.buscar(db, producao_id)
+
+
+@router.patch("/{producao_id}/produtor", response_model=ProducaoResponse)
+def alterar_produtor(
+    producao_id: int,
+    dados: ProducaoProdutorUpdate,
+    request: Request,
+    db: Session = Depends(get_db),
+    user=Depends(require_admin),
+):
+    try:
+        producao_produtor_service.alterar(
+            db, producao_id, dados.produtor_id,
+            actor=user, request_id=getattr(request.state, "request_id", None),
+        )
+    except producao_produtor_service.ProdutorTrocaNaoEncontrada as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+    except producao_produtor_service.ProdutorTrocaInvalida as error:
+        raise HTTPException(status_code=422, detail=str(error)) from None
+    except producao_produtor_service.ProdutorTrocaConflito as error:
+        raise HTTPException(status_code=409, detail=str(error)) from None
     return crud_producao.buscar(db, producao_id)
