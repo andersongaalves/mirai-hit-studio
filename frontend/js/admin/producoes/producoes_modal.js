@@ -1,6 +1,7 @@
 import { $ } from "../../utils/dom.js";
 import { createButtonElement } from "./producoes_dom.js";
 import { closeAdminModal, openAdminModal } from "../admin_modal.js";
+import { confirmarAcao } from "../../modules/confirm_dialog.js";
 import { carregarOperacao, limparOperacao } from "./producoes_operacao.js";
 import {
     STATUS_PRODUCAO,
@@ -14,6 +15,8 @@ import {
 
 let producaoAtual = null;
 let handlersAtuais = {};
+let produtoresDisponiveis = null;
+let produtoresErro = false;
 
 function setText(id, value, fallback = "Não informado") {
     const element = $(id);
@@ -122,6 +125,59 @@ function renderizarEtapas() {
     });
 }
 
+function renderizarSeletorProdutor() {
+    const select = $("prod_produtor_select");
+    const salvar = $("btn-save-produtor");
+    if (!select) return;
+    select.replaceChildren();
+
+    const adicionar = (value, label, disabled = false) => {
+        const option = document.createElement("option");
+        option.value = value;
+        option.textContent = label;
+        option.disabled = disabled;
+        select.appendChild(option);
+    };
+
+    if (!produtoresDisponiveis) {
+        adicionar("", produtoresErro ? "Erro ao carregar produtores" : "Carregando produtores...", true);
+        select.disabled = true;
+        if (salvar) salvar.disabled = true;
+        return;
+    }
+
+    const bloqueado = producaoAtual.status === "entregue";
+    const atualId = producaoAtual.produtor_id;
+    if (!atualId) adicionar("", "Selecione um produtor", true);
+    if (atualId && !produtoresDisponiveis.some((item) => item.id === atualId)) {
+        adicionar(
+            String(atualId),
+            `${producaoAtual.produtor_nome || `Usuário #${atualId}`} (indisponível)`,
+            true,
+        );
+    }
+    produtoresDisponiveis.forEach((item) => adicionar(String(item.id), item.username));
+    select.value = atualId ? String(atualId) : "";
+    select.disabled = bloqueado;
+    if (salvar) {
+        salvar.disabled = bloqueado;
+        salvar.title = bloqueado ? "Produção entregue: o responsável não pode ser alterado." : "";
+    }
+}
+
+async function carregarProdutoresModal() {
+    if (produtoresDisponiveis || !handlersAtuais.onCarregarProdutores) return;
+    produtoresErro = false;
+    try {
+        const lista = await handlersAtuais.onCarregarProdutores();
+        produtoresDisponiveis = Array.isArray(lista) ? lista : [];
+    } catch (error) {
+        console.error(error);
+        produtoresErro = true;
+    }
+    if (producaoAtual) renderizarSeletorProdutor();
+}
+
 function linkEntity(id, entityId, open) {
     const button = document.getElementById(id);
     if (!button) return;
@@ -184,10 +240,36 @@ function renderizarResumo() {
     if (prazo) prazo.value = paraDatetimeLocal(producaoAtual.prazo_entrega);
 
     renderizarStatus();
+    renderizarSeletorProdutor();
     renderizarEtapas();
 }
 
 function registrarAcoes() {
+    const produtorSelect = $("prod_produtor_select");
+    const salvarProdutor = $("btn-save-produtor");
+    if (salvarProdutor) {
+        salvarProdutor.onclick = () => executar(salvarProdutor, async () => {
+            const produtorId = Number(produtorSelect?.value);
+            if (!produtorId || produtorId === producaoAtual.produtor_id) return null;
+            const nome = produtorSelect.selectedOptions[0]?.textContent || "o produtor selecionado";
+            const confirmado = await confirmarAcao({
+                titulo: `Transferir esta produção para ${nome}?`,
+                mensagem: "O novo produtor passa a ver a produção no portal e recebe um aviso.",
+                consequencias: [
+                    "Etapas em aberto do responsável atual passam para o novo produtor.",
+                    "Etapas concluídas e repasses por etapa continuam com quem executou.",
+                ],
+                palavra: null,
+                botao: "Transferir",
+                tom: "aviso",
+            });
+            if (!confirmado) return null;
+            const atualizado = await handlersAtuais.onAlterarProdutor?.(producaoAtual.id, produtorId);
+            if (atualizado && producaoAtual) carregarOperacao(producaoAtual.id);
+            return atualizado;
+        });
+    }
+
     const prazo = $("prod_prazo");
     const salvarPrazo = $("btn-save-prazo");
     if (salvarPrazo) {
@@ -243,6 +325,7 @@ export function abrirModalProducao(producao, handlers = {}) {
         initialFocus: ".producao-modal-header button",
     });
     carregarOperacao(producaoAtual.id);
+    carregarProdutoresModal();
 }
 
 export function atualizarModalProducao(producao) {

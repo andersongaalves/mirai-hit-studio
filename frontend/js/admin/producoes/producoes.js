@@ -36,6 +36,8 @@ function handlers() {
         onSalvarEtapas: salvarEtapas,
         onSalvarPrazo: salvarPrazo,
         onSalvarObservacoes: salvarObservacoes,
+        onAlterarProdutor: alterarProdutor,
+        onCarregarProdutores: carregarProdutores,
     };
 }
 
@@ -194,6 +196,26 @@ export function salvarObservacoes(id, observacoes) {
         "Observações atualizadas.",
         "Erro ao salvar observações.",
     );
+}
+
+export function alterarProdutor(id, produtorId) {
+    return salvarCom(
+        () => ProducoesAPI.atualizarProdutor(id, produtorId),
+        "Responsável atualizado.",
+        "Erro ao alterar responsável.",
+    );
+}
+
+let produtoresCache = null;
+
+export function carregarProdutores() {
+    if (!produtoresCache) {
+        produtoresCache = ProducoesAPI.buscarProdutoresAtivos().catch((error) => {
+            produtoresCache = null;
+            throw error;
+        });
+    }
+    return produtoresCache;
 }
 
 export function initProducoes() {

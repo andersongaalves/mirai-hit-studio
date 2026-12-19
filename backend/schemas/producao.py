@@ -106,6 +106,11 @@ class ProducaoPrazoUpdate(BaseModel):
     prazo_entrega: datetime | None
 
 
+class ProducaoProdutorUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    produtor_id: int = Field(gt=0, strict=True)
+
+
 class ProducaoObservacoesUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     observacoes: str = Field(default="", max_length=20_000)

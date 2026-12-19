@@ -202,6 +202,72 @@ async def check():
 asyncio.run(check())
 ''')
 
+    def test_change_producer(self):
+        self.run_case('''
+from models import AuditLogModel, PortalNotificacaoModel, RepasseProdutorModel
+from models.producao_etapa import ProducaoEtapaAtribuicaoModel, ProducaoEtapaModel
+etapa = dict(producao_id=1, proposta_id=1, item_indice=1, item_descricao='Mix', ordem_no_item=1,
+             peso_percentual=50, valor=50, unidade='faixa')
+with Session(engine) as db:
+    db.add(UsuarioModel(id=2, username='produtor2', password_hash='unused', role='produtor'))
+    db.add(UsuarioModel(id=3, username='inativo', password_hash='unused', role='produtor', ativo=False))
+    db.add(UsuarioModel(id=4, username='outro', password_hash='unused', role='produtor'))
+    db.add(RepasseProdutorModel(id=1, producao_id=1, produtor_id=1, valor_combinado=100, status='definido'))
+    db.add(ProducaoEtapaModel(id=1, ordem=1, nome='Feita', status='concluida', responsavel_usuario_id=1,
+                              executor_usuario_id=1, concluida_em=datetime.now(timezone.utc), **etapa))
+    db.add(ProducaoEtapaModel(id=2, ordem=2, nome='Aberta', status='em_andamento', responsavel_usuario_id=1, **etapa))
+    db.add(ProducaoEtapaModel(id=3, ordem=3, nome='De outro', status='pendente', responsavel_usuario_id=4, **etapa))
+    db.commit()
+
+async def check():
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url='http://test'
+    ) as client:
+        for payload in [{'produtor_id':999}, {'produtor_id':3}, {'produtor_id':99}, {'produtor_id':'2'}, {}]:
+            response = await client.patch('/producoes/1/produtor', json=payload)
+            assert response.status_code == 422, (payload, response.text)
+        assert (await client.patch('/producoes/999/produtor', json={'produtor_id':2})).status_code == 404
+
+        changed = await client.patch('/producoes/1/produtor', json={'produtor_id':2})
+        assert changed.status_code == 200, changed.text
+        assert changed.json()['produtor_id'] == 2
+        assert changed.json()['produtor_nome'] == 'produtor2'
+        with Session(engine) as db:
+            assert db.get(RepasseProdutorModel, 1).produtor_id == 2
+            assert db.get(OrcamentoModel, 1).produtor_id == 2
+            assert db.get(ProducaoEtapaModel, 1).responsavel_usuario_id == 1
+            assert db.get(ProducaoEtapaModel, 1).executor_usuario_id == 1
+            assert db.get(ProducaoEtapaModel, 2).responsavel_usuario_id == 2
+            assert db.get(ProducaoEtapaModel, 3).responsavel_usuario_id == 4
+            historico = db.query(ProducaoEtapaAtribuicaoModel).all()
+            assert [(h.etapa_id, h.anterior_usuario_id, h.novo_usuario_id) for h in historico] == [(2, 1, 2)]
+            log = db.query(AuditLogModel).filter_by(action='production.producer_changed').one()
+            assert log.metadata_json == {'old_producer_id': 1, 'new_producer_id': 2, 'stages_reassigned': 1}
+            aviso = db.query(PortalNotificacaoModel).one()
+            assert (aviso.usuario_id, aviso.tipo, aviso.producao_id) == (2, 'producao_atribuida', 1)
+
+        same = await client.patch('/producoes/1/produtor', json={'produtor_id':2})
+        assert same.status_code == 200
+        with Session(engine) as db:
+            assert db.query(AuditLogModel).filter_by(action='production.producer_changed').count() == 1
+
+            repasse = db.get(RepasseProdutorModel, 1)
+            repasse.status = 'liberado'
+            repasse.liberado_em = datetime.now(timezone.utc)
+            db.commit()
+        blocked = await client.patch('/producoes/1/produtor', json={'produtor_id':1})
+        assert blocked.status_code == 409, blocked.text
+        with Session(engine) as db:
+            assert db.get(ProducaoModel, 1).produtor_id == 2
+            assert db.get(ProducaoEtapaModel, 2).responsavel_usuario_id == 2
+            db.query(RepasseProdutorModel).delete()
+            db.get(ProducaoModel, 1).status = 'entregue'
+            db.commit()
+        delivered = await client.patch('/producoes/1/produtor', json={'produtor_id':1})
+        assert delivered.status_code == 409, delivered.text
+asyncio.run(check())
+''')
+
 
 if __name__ == "__main__":
     unittest.main()

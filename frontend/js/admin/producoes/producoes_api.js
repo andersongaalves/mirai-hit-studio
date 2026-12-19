@@ -90,6 +90,15 @@ export function atualizarPrazo(id, prazoEntrega) {
     );
 }
 
+export function atualizarProdutor(id, produtorId) {
+    return atualizar(
+        id,
+        "produtor",
+        { produtor_id: produtorId },
+        "Erro ao alterar responsável.",
+    );
+}
+
 export function atualizarObservacoes(id, observacoes) {
     return atualizar(
         id,

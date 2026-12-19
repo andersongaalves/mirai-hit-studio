@@ -10,6 +10,7 @@ const ACTION_LABELS = {
     "proposal.sent": "Proposta enviada",
     "proposal.approved": "Proposta aprovada",
     "production.status_changed": "Status da produção alterado",
+    "production.producer_changed": "Produtor responsável alterado",
     "newsletter.campaign_sent": "Campanha enviada",
     "newsletter.subscriber_admin_unsubscribed": "Inscrição cancelada pelo admin",
     "payment.reconciled": "Pagamento conciliado",
@@ -33,6 +34,9 @@ const ENTITY_LABELS = {
 const METADATA_LABELS = {
     old_status: "Status anterior",
     new_status: "Novo status",
+    old_producer_id: "Produtor anterior (ID)",
+    new_producer_id: "Novo produtor (ID)",
+    stages_reassigned: "Etapas transferidas",
     old_role: "Papel anterior",
     new_role: "Novo papel",
     old_active: "Ativo antes",
