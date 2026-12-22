@@ -3,6 +3,8 @@ import { createButtonElement } from "./producoes_dom.js";
 import { closeAdminModal, openAdminModal } from "../admin_modal.js";
 import { confirmarAcao } from "../../modules/confirm_dialog.js";
 import { carregarOperacao, limparOperacao } from "./producoes_operacao.js";
+import { atualizarProdutor, buscarProdutoresAtivos } from "./producoes_api.js";
+import * as Notify from "../../utils/notifications.js";
 import {
     STATUS_PRODUCAO,
     classificarPrazo,
@@ -165,11 +167,28 @@ function renderizarSeletorProdutor() {
     }
 }
 
+async function alterarProdutorAtual(produtorId) {
+    if (handlersAtuais.onAlterarProdutor) {
+        return handlersAtuais.onAlterarProdutor(producaoAtual.id, produtorId);
+    }
+    try {
+        const atualizado = await atualizarProdutor(producaoAtual.id, produtorId);
+        atualizarModalProducao(atualizado);
+        Notify.success("Responsável atualizado.");
+        return atualizado;
+    } catch (error) {
+        Notify.error(error.message || "Erro ao alterar responsável.");
+        return null;
+    }
+}
+
 async function carregarProdutoresModal() {
-    if (produtoresDisponiveis || !handlersAtuais.onCarregarProdutores) return;
+    if (produtoresDisponiveis) return;
     produtoresErro = false;
     try {
-        const lista = await handlersAtuais.onCarregarProdutores();
+        // Direct API call: the modal must not depend on producoes.js being the same release
+        // (a cached older producoes.js left this select stuck on "Carregando produtores...").
+        const lista = await (handlersAtuais.onCarregarProdutores?.() ?? buscarProdutoresAtivos());
         produtoresDisponiveis = Array.isArray(lista) ? lista : [];
     } catch (error) {
         console.error(error);
@@ -264,7 +283,7 @@ function registrarAcoes() {
                 tom: "aviso",
             });
             if (!confirmado) return null;
-            const atualizado = await handlersAtuais.onAlterarProdutor?.(producaoAtual.id, produtorId);
+            const atualizado = await alterarProdutorAtual(produtorId);
             if (atualizado && producaoAtual) carregarOperacao(producaoAtual.id);
             return atualizado;
         });

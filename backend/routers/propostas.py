@@ -8,11 +8,16 @@ from fastapi.responses import HTMLResponse, Response
 from schemas.proposta import (
     PropostaClassificacaoResponse,
     PropostaClassificacaoUpdate,
+    PropostaClienteCreate,
+    PropostaClientePrecoRequest,
+    PropostaClientePrecoResponse,
+    PropostaClienteResponse,
     PropostaCreate,
     PropostaResponse,
     PropostaUpdate,
 )
 from services import classificacao_service
+from services import proposta_cliente_service as cliente_service
 from services import proposta_comercial_service as comercial
 from services import proposta_documento_service as documentos
 from services import proposta_service as service
@@ -40,6 +45,25 @@ def _responder(operacao, *args):
     except SQLAlchemyError:
         logger.error("proposta_database_failed")
         raise HTTPException(status_code=503, detail="Persistencia de propostas indisponivel.") from None
+
+
+def _responder_cliente(operacao, *args):
+    try:
+        return _responder(operacao, *args)
+    except cliente_service.PropostaClienteInvalida as error:
+        raise HTTPException(status_code=422, detail=str(error)) from None
+    except cliente_service.PropostaClienteConflito as error:
+        raise HTTPException(status_code=409, detail=str(error)) from None
+
+
+@router.post("/propostas/cliente/preco", response_model=PropostaClientePrecoResponse)
+def preco_proposta_cliente(db: Db, dados: PropostaClientePrecoRequest):
+    return _responder_cliente(cliente_service.preco, db, dados.selecao)
+
+
+@router.post("/propostas/cliente", response_model=PropostaClienteResponse, status_code=201)
+def criar_proposta_cliente(db: Db, dados: PropostaClienteCreate, user=Depends(require_admin)):
+    return _responder_cliente(cliente_service.criar, db, dados, user)
 
 
 @router.post("/orcamentos/{orcamento_id}/proposta", response_model=PropostaResponse)

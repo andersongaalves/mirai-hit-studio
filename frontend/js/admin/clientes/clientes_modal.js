@@ -128,6 +128,25 @@ export function openClienteModal(cliente = null, handlers = {}) {
         };
     }
 
+    // Proposta para um pedido que chegou por WhatsApp: já sai vinculada a este cliente.
+    const novaProposta = field("cliente-nova-proposta");
+    if (novaProposta) {
+        novaProposta.classList.toggle("hidden", !cliente?.id || !cliente.ativo);
+        novaProposta.onclick = async () => {
+            if (!current?.id || novaProposta.disabled) return;
+            const clienteId = current.id;
+            novaProposta.disabled = true;
+            try {
+                closeClienteModal();
+                await window.mostrarSecao?.("section-orcamentos");
+                const { abrirNovaProposta } = await import("../propostas/proposta_nova.js");
+                await abrirNovaProposta({ clienteId });
+            } finally {
+                novaProposta.disabled = false;
+            }
+        };
+    }
+
     const save = field("cliente-save");
     save.onclick = async () => {
         if (save.disabled || !onSave) return;

@@ -13,7 +13,10 @@ from pydantic import (
     model_validator,
 )
 
+from uuid import UUID
+
 from schemas.credito_servico import ContratoCreditos
+from schemas.orcamento import OrcamentoSelecao
 from schemas.promocao import SnapshotPrecoCatalogo
 from schemas.validation import http_url
 
@@ -299,3 +302,37 @@ class PropostaResponse(Contract):
                 "mudancas": proposta_mudancas.comparar(anterior, response.model_dump(mode="json")),
             })
         return response
+
+
+# Proposta criada pelo admin para um cliente cadastrado.
+class PropostaClienteCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    request_id: UUID
+    cliente_id: int = Field(gt=0, strict=True)
+    selecao: OrcamentoSelecao
+    descricao: str = Field(default="", max_length=10_000)
+    link_guia: str | None = Field(default=None, max_length=500)
+    produtor_id: int | None = Field(default=None, gt=0, strict=True)
+
+    @field_validator("link_guia")
+    @classmethod
+    def link_valido(cls, value):
+        return http_url(value or None)
+
+
+class PropostaClientePrecoRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    selecao: OrcamentoSelecao
+
+
+class PropostaClientePrecoResponse(BaseModel):
+    servico: str
+    valor_total: Decimal
+    parametros: list[str]
+    resumo: list[str]
+
+
+class PropostaClienteResponse(BaseModel):
+    orcamento_id: int
+    proposta: PropostaResponse
