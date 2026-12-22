@@ -214,8 +214,13 @@ def verificar_pacote_entrega(
     arquivos: list[tuple[str, int, bytes]],
     *,
     extra_storage_bytes: int = 0,
+    edicao: bool = False,
+    bytes_liberados: int = 0,
 ) -> None:
-    """Validate a final-delivery bundle as one logical delivery and all of its bytes."""
+    """Validate a final-delivery bundle as one logical delivery and all of its bytes.
+
+    An edit (edicao) does not add a delivery, so the count limit does not apply, and the
+    bytes of the files it replaces (bytes_liberados) are freed."""
     from services import credito_alocacao_service, credito_producao_service
 
     try:
@@ -229,9 +234,9 @@ def verificar_pacote_entrega(
     if cota is None:
         return
     usados, total = _uso(db, producao_id).get("entrega", (0, 0))
-    if cota.max_arquivos is not None and usados >= cota.max_arquivos:
+    if not edicao and cota.max_arquivos is not None and usados >= cota.max_arquivos:
         raise CotaExcedida(f"Limite de {cota.max_arquivos} arquivo(s) de entregas do contrato atingido.")
-    total_novo = extra_storage_bytes
+    total_novo = extra_storage_bytes - bytes_liberados
     for mime_type, tamanho, data in arquivos:
         if cota.formatos is not None and mime_type not in cota.formatos:
             raise CotaFormato("Formato nao permitido pelo contrato para entregas.")

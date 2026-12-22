@@ -310,6 +310,61 @@ def editar_entrega_final(
         raise _delivery_error(exc) from None
 
 
+@router.put("/entregas-finais/{entrega_id}", response_model=ProducaoEntregaFinalResponse)
+async def substituir_entrega_final(
+    entrega_id: int,
+    request: Request,
+    db: Db,
+    user: CurrentProducer,
+    categoria: Annotated[Literal["instrumental", "outro"], Form()],
+    titulo: Annotated[str, Form(max_length=150)],
+    bpm: Annotated[int | None, Form(ge=20, le=300)] = None,
+    tonalidade: Annotated[str | None, Form(max_length=20)] = None,
+    creditos_adicionais: Annotated[str | None, Form(max_length=1200)] = None,
+    etapa_id: Annotated[int | None, Form()] = None,
+    observacao: Annotated[str | None, Form(max_length=1000)] = None,
+    multitrack_origem: Annotated[Literal["link", "arquivo"] | None, Form()] = None,
+    multitrack_url: Annotated[str | None, Form(max_length=2000)] = None,
+    remover_licenca: Annotated[bool, Form()] = False,
+    nome_principal: Annotated[str | None, Form(max_length=180)] = None,
+    nome_wav: Annotated[str | None, Form(max_length=180)] = None,
+    nome_multitrack: Annotated[str | None, Form(max_length=180)] = None,
+    nome_licenca: Annotated[str | None, Form(max_length=180)] = None,
+    arquivo_principal: Annotated[UploadFile | None, File()] = None,
+    wav: Annotated[UploadFile | None, File()] = None,
+    multitrack: Annotated[UploadFile | None, File()] = None,
+    licenca: Annotated[UploadFile | None, File()] = None,
+):
+    """Full edit of a final delivery: everything about it, files included (files not sent are kept)."""
+    try:
+        try:
+            model = producao_entrega_service.get(db, entrega_id)
+        except producao_entrega_service.ProducaoEntregaError:
+            raise HTTPException(status_code=404, detail="Entrega final nao encontrada.") from None
+        production = crud_producao.buscar_por_produtor(db, model.producao_id, user.id)
+        if not production:
+            raise HTTPException(status_code=404, detail="Entrega final nao encontrada.")
+        names = {
+            role: value for role, value in (
+                ("principal", nome_principal), ("WAV", nome_wav),
+                ("multitrack", nome_multitrack), ("licenca", nome_licenca),
+            ) if value is not None
+        }
+        model = producao_entrega_service.edit(
+            db, model=model, production=production, actor=user, category=categoria, title=titulo,
+            note=observacao, stage_id=etapa_id, bpm=bpm, tonalidade=tonalidade,
+            creditos_adicionais=creditos_adicionais, multitrack_source=multitrack_origem,
+            multitrack_url=multitrack_url, remove_license=remover_licenca, names=names,
+            main=await _delivery_file(arquivo_principal), wav=await _delivery_file(wav),
+            archive=await _delivery_file(multitrack), license_file=await _delivery_file(licenca),
+            request_log_id=getattr(request.state, "request_id", None),
+        )
+        return producao_entrega_service.response(model)
+    except producao_entrega_service.ProducaoEntregaError as exc:
+        db.rollback()
+        raise _delivery_error(exc) from None
+
+
 @router.delete("/entregas-finais/{entrega_id}", status_code=204)
 def excluir_entrega_final(entrega_id: int, request: Request, db: Db, user: CurrentProducer):
     try:

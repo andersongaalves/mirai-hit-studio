@@ -215,10 +215,11 @@ export async function editarArquivo(id, alteracoes) {
     }), "Não foi possível salvar o arquivo.");
 }
 
-export async function editarEntregaFinal(id, alteracoes) {
+// Full edit (multipart): files not sent are kept.
+export async function salvarEntregaFinal(id, dados) {
     return responseData(await authFetch(`/portal/produtor/entregas-finais/${id}`, {
-        method: "PATCH",
-        body: JSON.stringify(alteracoes),
+        method: "PUT",
+        body: dados,
     }), "Não foi possível salvar a entrega.");
 }
 

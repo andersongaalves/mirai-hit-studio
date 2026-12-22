@@ -47,6 +47,7 @@ class CrossOriginDownloadContractTests(unittest.TestCase):
         assert unsubscribe != 421, unsubscribe
         for method, path in (('POST', '/portal/produtor/beats'), ('PUT', '/portal/produtor/beats/1'),
                              ('POST', '/portal/produtor/producoes/1/entregas-finais'),
+                             ('PUT', '/portal/produtor/entregas-finais/1'),
                              ('POST', '/portal/produtor/producoes/1/arquivos')):
             status = direct.request(method, path, files={'x': ('a.bin', b'a')}).status_code
             assert status != 421, (method, path, status)

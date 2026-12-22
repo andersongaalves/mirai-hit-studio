@@ -296,3 +296,18 @@
 .producer-body .producer-cpf__status--ok { border-color: var(--color-success, #2fbf71); }
 .producer-body .producer-cpf .portal-field { max-width: 320px; }
 .producer-body .producer-cpf__feedback { flex: 1 1 200px; margin: 0; color: var(--integrado-secondary, var(--color-text-secondary)); font: 400 14px/20px var(--font-texto); }
+/* Full final-delivery edit: one box per file of the package. */
+.producer-body .delivery-edit [hidden] { display: none !important; }
+.producer-body .delivery-edit__file {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+    gap: 8px 12px;
+    margin: 0;
+    padding: 10px 12px;
+    border: 1px solid var(--integrado-border, var(--color-border));
+    border-radius: 10px;
+}
+.producer-body .delivery-edit__file legend { padding: 0 4px; font: 600 13px/18px var(--font-texto); }
+.producer-body .delivery-edit__file small { grid-column: 1 / -1; color: var(--integrado-secondary, var(--color-text-secondary)); overflow-wrap: anywhere; }
+.producer-body .delivery-edit__check { display: flex; align-items: center; gap: 6px; grid-column: 1 / -1; font: 400 13px/18px var(--font-texto); }
+.producer-body .delivery-edit__check input { width: auto; }
