@@ -266,6 +266,100 @@ locked = api.patch(path, headers=bearer('producer-a'), json={'titulo': 'Depois'}
 assert locked.status_code == 409 and 'entregue' in locked.json()['detail']
 ''')
 
+    def test_producer_edits_everything_in_delivery(self):
+        self.run_case('''
+with Session(engine) as db:
+    db.add(UsuarioModel(id=32, username='producer-x', password_hash='unused', role='produtor', is_admin=False, ativo=True))
+    db.commit()
+def put(data, files=None, who='producer-a'):
+    with patch.object(producao_entrega_service, 'new_production_file_storage', return_value=storage):
+        return api.put(path, headers=bearer(who), data=data, files=files or {'_': ('', b'', 'application/octet-stream')})
+def rows():
+    with Session(engine) as db:
+        return {row.id: row.object_key for row in db.query(ProducaoArquivoModel).filter_by(producao_id=PRODUCTION_ID, tipo='entrega')}
+with patch.object(producao_entrega_service, 'new_production_file_storage', return_value=storage):
+    created = api.post(f'/portal/produtor/producoes/{PRODUCTION_ID}/entregas-finais', headers=bearer('producer-a'),
+        data={'request_id': '550e8400-e29b-41d4-a716-446655440097', 'categoria': 'instrumental', 'titulo': 'Beat',
+              'bpm': '90', 'tonalidade': 'Am', 'multitrack_url': 'https://drive.example.test/stems'},
+        files={'arquivo_principal': ('final.mp3', b'mp3', 'audio/mpeg'), 'wav': ('final.wav', b'wav', 'audio/wav')})
+assert created.status_code == 201, created.text
+delivery = created.json()
+path = f"/portal/produtor/entregas-finais/{delivery['id']}"
+beat = {'categoria': 'instrumental', 'titulo': 'Beat', 'bpm': '90', 'tonalidade': 'Am'}
+
+# Others cannot; invalid states store nothing.
+assert put({**beat, 'multitrack_origem': 'link', 'multitrack_url': 'https://drive.example.test/x'}, who='producer-x').status_code == 404
+before = rows()
+# A blank link keeps the current one.
+kept = put({**beat, 'multitrack_origem': 'link'})
+assert kept.status_code == 200 and kept.json()['multitrack_disponivel'], kept.text
+bad = put({**beat, 'multitrack_origem': 'link', 'multitrack_url': 'https://drive.example.test/x'},
+          {'wav': ('novo.mp3', b'mp3', 'audio/mpeg')})
+assert bad.status_code == 422 and 'WAV' in bad.json()['detail'], bad.text
+bad = put({**beat, 'multitrack_origem': 'arquivo'})
+assert bad.status_code == 422 and 'multitrack' in bad.json()['detail'], bad.text
+bad = put({**beat, 'multitrack_origem': 'link', 'multitrack_url': 'https://drive.example.test/x', 'nome_principal': '   '})
+assert bad.status_code == 422, bad.text
+assert rows() == before
+
+# New WAV and a multitrack file instead of the link, the MP3 renamed; the license stays.
+old_wav = delivery['wav_arquivo']['id']
+old_wav_key = before[old_wav]
+edited = put({**beat, 'multitrack_origem': 'arquivo', 'nome_principal': 'Beat Final.mp3', 'observacao': 'Nova mix'},
+             {'wav': ('mix2.wav', b'wav2', 'audio/wav'), 'multitrack': ('stems.zip', b'zip', 'application/zip')})
+assert edited.status_code == 200, edited.text
+body = edited.json()
+assert body['arquivo_principal']['id'] == delivery['arquivo_principal']['id']
+assert body['arquivo_principal']['nome_exibicao'] == 'Beat Final.mp3'
+assert body['wav_arquivo']['id'] != old_wav and body['wav_arquivo']['nome_exibicao'] == 'mix2.wav'
+assert body['wav_arquivo']['versao'] == 2
+assert body['multitrack_arquivo']['nome_exibicao'] == 'stems.zip' and body['observacao'] == 'Nova mix'
+assert body['licenca_arquivo']['id'] == delivery['licenca_arquivo']['id']
+assert old_wav not in rows() and old_wav_key not in storage.objects
+with Session(engine) as db:
+    assert db.get(ProducaoEntregaFinalModel, delivery['id']).multitrack_url is None
+
+# Back to a link: the archive goes; the note is cleared when sent empty.
+archive_id = body['multitrack_arquivo']['id']
+bad = put({**beat, 'multitrack_origem': 'link'})
+assert bad.status_code == 422 and 'link' in bad.json()['detail'], bad.text
+edited = put({**beat, 'multitrack_origem': 'link', 'multitrack_url': 'https://drive.example.test/v2', 'nome_multitrack': 'x.zip'})
+assert edited.status_code == 200, edited.text
+body = edited.json()
+assert body['multitrack_arquivo'] is None and body['multitrack_disponivel'] and body['observacao'] is None
+assert archive_id not in rows()
+
+# Another kind of delivery with its own license: WAV, link and the beat license go.
+license_ids = [body['licenca_arquivo']['id']]
+edited = put({'categoria': 'outro', 'titulo': 'Mix e master', 'nome_licenca': 'Contrato.pdf'},
+             {'arquivo_principal': ('master.flac', b'flac', 'audio/flac'), 'licenca': ('c.pdf', b'%PDF-1', 'application/pdf')})
+assert edited.status_code == 200, edited.text
+body = edited.json()
+assert body['categoria'] == 'outro' and body['bpm'] is None and body['wav_arquivo'] is None
+assert not body['multitrack_disponivel'] and body['licenca_arquivo']['nome_exibicao'] == 'Contrato.pdf'
+assert body['arquivo_principal']['nome_exibicao'] == 'master.flac'
+assert len(rows()) == 2 and license_ids[0] not in rows()
+removed = put({'categoria': 'outro', 'titulo': 'Mix e master', 'remover_licenca': 'true'})
+assert removed.status_code == 200 and removed.json()['licenca_arquivo'] is None, removed.text
+
+# Back to a beat: the WAV and the sheet are required; the license is issued again.
+bad = put({**beat, 'multitrack_origem': 'link', 'multitrack_url': 'https://drive.example.test/v3'},
+          {'arquivo_principal': ('b.mp3', b'mp3', 'audio/mpeg')})
+assert bad.status_code == 422 and 'WAV' in bad.json()['detail'], bad.text
+edited = put({**beat, 'multitrack_origem': 'link', 'multitrack_url': 'https://drive.example.test/v3'},
+             {'arquivo_principal': ('b.mp3', b'mp3', 'audio/mpeg'), 'wav': ('b.wav', b'wav', 'audio/wav')})
+assert edited.status_code == 200, edited.text
+body = edited.json()
+assert body['categoria'] == 'instrumental' and body['licenca_arquivo'] is not None and body['bpm'] == 90
+assert len(rows()) == 3
+
+with Session(engine) as db:
+    db.get(ProducaoModel, PRODUCTION_ID).status = 'entregue'
+    db.commit()
+locked = put({**beat, 'multitrack_origem': 'link', 'multitrack_url': 'https://drive.example.test/v3'})
+assert locked.status_code == 409 and 'entregue' in locked.json()['detail']
+''')
+
     def test_producer_deletes_delivery_and_loose_files(self):
         self.run_case('''
 with Session(engine) as db:

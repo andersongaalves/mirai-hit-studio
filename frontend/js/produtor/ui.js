@@ -362,29 +362,10 @@ function deliveryCard(delivery, handlers) {
         manage.append(remove);
     }
     if (handlers.onEditDelivery && !handlers.deliveryLocked) {
-        const instrumental = delivery.categoria === "instrumental";
         const edit = element("button", "btn-outline btn-small final-delivery-card__edit", "Editar entrega");
         edit.type = "button";
         edit.setAttribute("aria-label", `Editar entrega ${delivery.titulo}`);
-        const panel = editPanel({
-            title: `Editar entrega ${delivery.titulo}`,
-            fields: [
-                { name: "titulo", label: instrumental ? "Título do beat" : "Título da entrega", value: delivery.titulo, maxLength: 150, required: true, full: true },
-                ...(instrumental ? [
-                    { name: "bpm", label: "BPM", type: "number", value: delivery.bpm, min: 20, max: 300, required: true },
-                    { name: "tonalidade", label: "Tom / Key", value: delivery.tonalidade, maxLength: 20, required: true },
-                    { name: "creditos_adicionais", label: "Créditos adicionais", type: "textarea", list: true, full: true,
-                      value: (delivery.creditos_adicionais || []).join("\n"), help: "Um nome por linha, até 10." },
-                ] : []),
-                { name: "etapa_id", label: "Etapa", type: "stage", value: delivery.etapa_id },
-                { name: "observacao", label: "Observação", type: "textarea", value: delivery.observacao || "", maxLength: 1000, full: true },
-            ],
-            note: instrumental
-                ? "Mudar título, BPM, tom ou créditos emite uma nova versão da licença. Para trocar arquivos, envie uma nova entrega."
-                : "Para trocar arquivos, envie uma nova entrega.",
-            onCancel: () => { edit.hidden = false; },
-            onSave: changes => handlers.onEditDelivery(delivery, changes),
-        });
+        const panel = deliveryEditForm(delivery, handlers, () => { edit.hidden = false; });
         edit.addEventListener("click", () => { panel.open(); edit.hidden = true; });
         manage.prepend(edit);
         if (manage.children.length) card.append(manage);
@@ -393,6 +374,194 @@ function deliveryCard(delivery, handlers) {
         card.append(manage);
     }
     return card;
+}
+
+// The whole delivery can be corrected: type, texts, stage, every file (name or a new upload)
+// and the multitrack link. Files not replaced are kept as they are.
+function deliveryEditForm(delivery, handlers, onClose) {
+    const form = element("form", "edit-panel delivery-edit");
+    form.hidden = true;
+    form.setAttribute("aria-label", `Editar entrega ${delivery.titulo}`);
+    const grid = element("div", "edit-panel__grid");
+    const field = (label, control, { full = false, help = "" } = {}) => {
+        const wrapper = element("label", `portal-field${full ? " edit-panel__full" : ""}`);
+        wrapper.append(element("span", "portal-field__label", label), control);
+        if (help) wrapper.append(element("small", "", help));
+        return wrapper;
+    };
+    const input = (name, { type = "text", maxLength, required = false, min, max } = {}) => {
+        const control = element(type === "textarea" ? "textarea" : "input");
+        if (type !== "textarea") control.type = type;
+        else control.rows = 3;
+        control.name = name;
+        if (maxLength) control.maxLength = maxLength;
+        if (min != null) control.min = String(min);
+        if (max != null) control.max = String(max);
+        control.required = required;
+        return control;
+    };
+    const select = (name, options) => {
+        const control = element("select");
+        control.name = name;
+        options.forEach(([value, label]) => control.append(new Option(label, value)));
+        return control;
+    };
+    // One file of the package: its current name and an optional new file.
+    const fileSlot = (role, label, file, accept) => {
+        const box = element("fieldset", "delivery-edit__file edit-panel__full");
+        box.append(element("legend", "", label));
+        const name = input(`nome_${role}`, { maxLength: 180, required: true });
+        const nameField = field("Nome do arquivo", name);
+        nameField.hidden = !file;
+        name.disabled = !file;
+        const picker = deliveryFilePicker(role === "principal" ? "arquivo_principal" : role, file ? "Trocar arquivo (opcional)" : "Enviar arquivo", accept);
+        picker.input.addEventListener("change", () => {
+            const chosen = picker.input.files[0];
+            if (!chosen) return;
+            nameField.hidden = false;
+            name.disabled = false;
+            name.value = chosen.name;
+        });
+        box.append(nameField, picker.wrapper);
+        if (file) box.append(element("small", "", `Atual: ${file.nome_exibicao}`));
+        return { box, name, nameField, picker, file };
+    };
+
+    const category = select("categoria", [["instrumental", "Beat exclusivo"], ["outro", "Outro tipo de entrega"]]);
+    const title = input("titulo", { maxLength: 150, required: true });
+    const titleField = field("Título", title, { full: true });
+    const stage = select("etapa_id", []);
+    const stageWrapper = field("Etapa", stage);
+    const main = fileSlot("principal", "Arquivo principal", delivery.arquivo_principal, "");
+    const bpm = input("bpm", { type: "number", min: 20, max: 300 });
+    const key = input("tonalidade", { maxLength: 20 });
+    const credits = input("creditos_adicionais", { type: "textarea", maxLength: 1200 });
+    const wav = fileSlot("wav", "WAV", delivery.wav_arquivo, ".wav,audio/wav,audio/x-wav");
+    const source = select("multitrack_origem", [["link", "Link HTTPS"], ["arquivo", "Arquivo ZIP ou RAR"]]);
+    const link = input("multitrack_url", { type: "url", maxLength: 2000 });
+    link.placeholder = "https://drive.google.com/...";
+    const linkField = field("Link HTTPS do multitrack", link, { full: true });
+    const archive = fileSlot("multitrack", "Multitrack", delivery.multitrack_arquivo, ".zip,.rar,application/zip,application/vnd.rar");
+    const beatLicense = element("p", "edit-panel__note edit-panel__full",
+        "A licença exclusiva é gerada automaticamente; mudar título, BPM, tom ou créditos emite uma nova versão dela.");
+    const instrumental = element("div", "delivery-edit__instrumental edit-panel__full edit-panel__grid");
+    instrumental.append(
+        field("BPM", bpm), field("Tom / Key", key),
+        field("Créditos adicionais", credits, { full: true, help: "Um nome por linha, até 10." }),
+        wav.box, field("Origem do multitrack", source), linkField, archive.box, beatLicense,
+    );
+    const otherLicense = fileSlot("licenca", "Licença (PDF, opcional)", delivery.categoria === "outro" ? delivery.licenca_arquivo : null, ".pdf,application/pdf");
+    const removeLicense = element("input");
+    removeLicense.type = "checkbox";
+    removeLicense.name = "remover_licenca";
+    removeLicense.value = "true";
+    const removeLabel = element("label", "delivery-edit__check");
+    removeLabel.append(removeLicense, document.createTextNode(" Remover a licença"));
+    if (otherLicense.file) otherLicense.box.append(removeLabel);
+    const note = input("observacao", { type: "textarea", maxLength: 1000 });
+    grid.append(field("Tipo de entrega", category), stageWrapper, titleField, main.box, instrumental, otherLicense.box,
+        field("Observação", note, { full: true }));
+    const error = element("p", "edit-panel__error");
+    error.setAttribute("role", "alert");
+    const actions = element("div", "edit-panel__actions");
+    const cancel = element("button", "btn-outline btn-small", "Cancelar");
+    cancel.type = "button";
+    const save = element("button", "btn-cta btn-small", "Salvar alterações");
+    save.type = "submit";
+    actions.append(cancel, save);
+    form.append(grid, element("p", "edit-panel__note", "Arquivos que você não trocar continuam como estão."), error, actions);
+
+    const sync = () => {
+        const isBeat = category.value === "instrumental";
+        const sameKind = category.value === delivery.categoria;
+        instrumental.hidden = !isBeat;
+        otherLicense.box.hidden = isBeat;
+        titleField.querySelector("span").textContent = isBeat ? "Título do beat" : "Título da entrega";
+        main.box.querySelector("legend").textContent = isBeat ? "MP3 final" : "Arquivo principal";
+        main.picker.input.accept = isBeat ? ".mp3,audio/mpeg" : ".pdf,.zip,.rar,.mp3,.wav,.flac,.m4a,.mp4";
+        const byLink = source.value === "link";
+        [bpm, key, credits, source].forEach(control => { control.disabled = !isBeat; });
+        bpm.required = key.required = isBeat;
+        // A file kept from the same kind of delivery keeps its name field; a missing one must be sent.
+        const slot = (item, enabled, needed, kept = sameKind) => {
+            item.box.hidden = !enabled;
+            item.picker.input.disabled = !enabled;
+            item.picker.input.required = enabled && needed && !(item.file && kept);
+            const hasName = enabled && (Boolean(item.file && kept) || Boolean(item.picker.input.files[0]));
+            item.nameField.hidden = !hasName;
+            item.name.disabled = !hasName;
+        };
+        slot(main, true, true, true);
+        slot(wav, isBeat, true);
+        slot(archive, isBeat && !byLink, true);
+        slot(otherLicense, !isBeat, false);
+        linkField.hidden = !isBeat || !byLink;
+        link.disabled = !isBeat || !byLink;
+        const hasLink = delivery.categoria === "instrumental" && delivery.multitrack_disponivel && !delivery.multitrack_arquivo;
+        link.required = isBeat && byLink && !hasLink;
+        link.placeholder = hasLink && !link.value ? "Deixe em branco para manter o link atual" : "https://drive.google.com/...";
+        removeLabel.hidden = isBeat || !otherLicense.file;
+        removeLicense.disabled = isBeat || !otherLicense.file || Boolean(otherLicense.picker.input.files[0]);
+    };
+    category.addEventListener("change", sync);
+    source.addEventListener("change", sync);
+    [main, wav, archive, otherLicense].forEach(item => item.picker.input.addEventListener("change", sync));
+
+    const fill = () => {
+        form.reset();
+        category.value = delivery.categoria;
+        title.value = delivery.titulo;
+        const choices = stageChoices();
+        stageWrapper.hidden = choices.length === 0;
+        stage.replaceChildren(new Option("Geral (sem etapa)", ""), ...choices.map(choice => new Option(choice.label, String(choice.id))));
+        stage.value = delivery.etapa_id == null ? "" : String(delivery.etapa_id);
+        bpm.value = delivery.bpm ?? "";
+        key.value = delivery.tonalidade ?? "";
+        credits.value = (delivery.creditos_adicionais || []).join("\n");
+        note.value = delivery.observacao || "";
+        source.value = delivery.multitrack_arquivo ? "arquivo" : "link";
+        [main, wav, archive, otherLicense].forEach(item => {
+            item.name.value = item.file?.nome_exibicao || "";
+            item.picker.wrapper.querySelector(".producer-upload__filename").textContent = "Nenhum arquivo selecionado";
+        });
+        error.textContent = "";
+        sync();
+        // The current link is not part of the listing; it is fetched to be edited.
+        if (handlers.onLoadDeliveryLink && source.value === "link" && delivery.multitrack_disponivel) {
+            handlers.onLoadDeliveryLink(delivery).then(url => {
+                if (url && !link.value) { link.value = url; sync(); }
+            }).catch(() => {});
+        }
+    };
+    const close = () => { form.hidden = true; onClose?.(); };
+    cancel.addEventListener("click", close);
+    form.addEventListener("submit", async event => {
+        event.preventDefault();
+        if (!form.reportValidity()) return;
+        const data = new FormData(form);
+        for (const name of ["arquivo_principal", "wav", "multitrack", "licenca"]) {
+            if (!data.get(name)?.size) data.delete(name);
+        }
+        if (!data.get("etapa_id")) data.delete("etapa_id");
+        save.disabled = true;
+        error.textContent = "";
+        try {
+            await handlers.onEditDelivery(delivery, data);
+            close();
+        } catch (saveError) {
+            error.textContent = saveError.message || "Não foi possível salvar.";
+        } finally {
+            save.disabled = false;
+        }
+    });
+    return {
+        element: form,
+        open() {
+            fill();
+            form.hidden = false;
+            category.focus();
+        },
+    };
 }
 
 function finalDeliveryForm(production, handlers) {

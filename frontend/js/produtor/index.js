@@ -183,6 +183,7 @@ async function openDetail(id) {
             onListen: listenFile,
             onEditFile: editFile,
             onEditDelivery: editDelivery,
+            onLoadDeliveryLink: loadDeliveryLink,
             onDeleteDelivery: deleteDelivery,
             onDelete: deletePreview,
         });
@@ -415,6 +416,7 @@ async function updateStatus(id, status, button) {
                 onListen: listenFile,
                 onEditFile: editFile,
             onEditDelivery: editDelivery,
+            onLoadDeliveryLink: loadDeliveryLink,
             onDeleteDelivery: deleteDelivery,
                 onDelete: deletePreview,
             });
@@ -465,10 +467,25 @@ async function editFile(file, changes) {
     setAlert("Arquivo atualizado.");
 }
 
-async function editDelivery(delivery, changes) {
-    await api.editarEntregaFinal(delivery.id, changes);
+// New files go through the upload queue (big files, progress); text-only edits save at once.
+async function editDelivery(delivery, data) {
+    const withFiles = ["arquivo_principal", "wav", "multitrack", "licenca"].some(name => data.get(name)?.size);
+    if (withFiles) {
+        await enqueueUpload(`/portal/produtor/entregas-finais/${delivery.id}`, data, {
+            label: `Edição da entrega · ${data.get("titulo")}`,
+            meta: { kind: "producer-production", productionId: delivery.producao_id },
+            method: "PUT",
+        });
+        setAlert("Alterações adicionadas aos envios. A entrega é atualizada quando o envio terminar.");
+        return;
+    }
+    await api.salvarEntregaFinal(delivery.id, data);
     await openDetail(delivery.producao_id);
     setAlert("Entrega atualizada.");
+}
+
+async function loadDeliveryLink(delivery) {
+    return (await api.obterLinkMultitrack(delivery.id))?.url || "";
 }
 
 async function deleteDelivery(delivery, button) {

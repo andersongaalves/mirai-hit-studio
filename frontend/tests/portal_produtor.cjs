@@ -301,11 +301,25 @@ async function staticResponse(route) {
             deliveries = deliveries.filter(item => item.id !== Number(deliveryEdit[1]));
             return route.fulfill({ status: 204 });
         }
-        if (deliveryEdit && request.method() === 'PATCH') {
-            deliveryEdits.push(request.postDataJSON());
+        if (deliveryEdit && request.method() === 'PUT') {
+            // Multipart: the whole delivery as text fields; files only when replaced.
+            const raw = request.postData() || '';
+            const fields = {};
+            for (const match of raw.matchAll(/name="([^"]+)"(?:; filename="[^"]*")?\r\n(?:Content-Type: [^\r]*\r\n)?\r\n([\s\S]*?)\r\n--/g)) {
+                fields[match[1]] = match[2];
+            }
+            deliveryEdits.push(fields);
             const target = deliveries.find(item => item.id === Number(deliveryEdit[1]));
-            Object.assign(target, request.postDataJSON());
+            Object.assign(target, {
+                titulo: fields.titulo, bpm: Number(fields.bpm), tonalidade: fields.tonalidade,
+                creditos_adicionais: fields.creditos_adicionais.split(/\r?\n/).filter(Boolean),
+                arquivo_principal: { ...target.arquivo_principal, nome_exibicao: fields.nome_principal },
+            });
             return route.fulfill({ json: target });
+        }
+        const deliveryLink = url.pathname.match(/^\/portal\/produtor\/entregas-finais\/(\d+)\/multitrack$/);
+        if (deliveryLink && request.method() === 'GET') {
+            return route.fulfill({ json: { url: 'https://drive.example.test/stems' } });
         }
         if (/^\/portal\/produtor\/producoes\/\d+\/entregas-finais$/.test(url.pathname) && request.method() === 'GET') {
             return route.fulfill({ json: deliveries });
@@ -597,12 +611,39 @@ async function staticResponse(route) {
         const deliveryForm = deliveryCard.getByRole('form', { name: 'Editar entrega Beat final' });
         assert.equal(await deliveryForm.getByLabel('BPM').inputValue(), '90');
         assert.equal(await deliveryForm.getByLabel('Créditos adicionais').inputValue(), 'Melodista Um');
-        assert.match(await deliveryForm.textContent(), /nova versão da licença/);
+        assert.match(await deliveryForm.textContent(), /nova versão/);
+        // Everything is editable: type, names of the files, new files and the multitrack link.
+        assert.equal(await deliveryForm.getByLabel('Tipo de entrega').inputValue(), 'instrumental');
+        assert.equal(await deliveryForm.locator('[name="nome_principal"]').inputValue(), 'final.mp3');
+        assert.equal(await deliveryForm.locator('[name="nome_wav"]').inputValue(), 'final.wav');
+        assert.equal(await deliveryForm.getByLabel('Origem do multitrack').inputValue(), 'link');
+        await page.waitForFunction(() => document.querySelector('form[aria-label="Editar entrega Beat final"] [name="multitrack_url"]')?.value === 'https://drive.example.test/stems');
+        assert.equal(await deliveryForm.locator('[name="multitrack"]').isVisible(), false);
+        await deliveryForm.getByLabel('Origem do multitrack').selectOption('arquivo');
+        assert.equal(await deliveryForm.locator('fieldset', { hasText: 'Multitrack' }).isVisible(), true);
+        assert.equal(await deliveryForm.locator('[name="multitrack_url"]').isVisible(), false);
+        assert.equal(await deliveryForm.locator('[name="multitrack"]').evaluate(input => input.required), true);
+        await deliveryForm.getByLabel('Origem do multitrack').selectOption('link');
+        // Another kind of delivery has no WAV nor BPM; its license is optional.
+        await deliveryForm.getByLabel('Tipo de entrega').selectOption('outro');
+        assert.equal(await deliveryForm.getByLabel('BPM').isVisible(), false);
+        assert.equal(await deliveryForm.locator('[name="nome_wav"]').isDisabled(), true);
+        await deliveryForm.getByLabel('Tipo de entrega').selectOption('instrumental');
         await deliveryForm.getByLabel('BPM').fill('92');
         await deliveryForm.getByLabel('Créditos adicionais').fill('Melodista Um\nProgramador Dois');
+        await deliveryForm.locator('[name="nome_principal"]').fill('Beat Final.mp3');
         await deliveryForm.getByRole('button', { name: 'Salvar alterações' }).click();
         await page.waitForFunction(() => document.querySelector('.producer-alert, #producer-alert')?.textContent.includes('Entrega atualizada.'));
-        assert.deepEqual(deliveryEdits, [{ bpm: 92, creditos_adicionais: ['Melodista Um', 'Programador Dois'] }]);
+        assert.equal(deliveryEdits.length, 1);
+        const sent = deliveryEdits[0];
+        assert.equal(sent.categoria, 'instrumental');
+        assert.equal(sent.bpm, '92');
+        assert.equal(sent.creditos_adicionais.replace(/\r\n/g, '\n'), 'Melodista Um\nProgramador Dois');
+        assert.equal(sent.nome_principal, 'Beat Final.mp3');
+        assert.equal(sent.nome_wav, 'final.wav');
+        assert.equal(sent.multitrack_origem, 'link');
+        assert.equal(sent.multitrack_url, 'https://drive.example.test/stems');
+        assert.equal('wav' in sent || 'arquivo_principal' in sent || 'etapa_id' in sent, false);
         assert.match(await page.locator('.final-delivery-card').filter({ hasText: 'Beat final' }).textContent(), /92 BPM · Am/);
         // Deleting the whole delivery asks first.
         await armConfirm(page, { accept: false });
