@@ -137,6 +137,9 @@ export async function deletarOrcamento(id) {
 
 export function initOrcamentos() {
     registrarEventos();
+    import("../propostas/proposta_nova.js")
+        .then(({ initNovaProposta }) => initNovaProposta())
+        .catch((error) => console.error(error));
     initRecebimento();
 
     OrcamentosModal.registrarEventosModal({

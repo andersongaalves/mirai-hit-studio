@@ -1943,3 +1943,14 @@
 .admin-entity-dialog__link { justify-self: start; padding: 0; border: 0; background: none; color: var(--color-accent); font-weight: 600; text-align: left; cursor: pointer; min-height: 24px; }
 .admin-entity-dialog__late { color: var(--color-danger); }
 @media (max-width: 600px) { .admin-entity-dialog__counts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* Nova proposta: os campos de parametro seguem o atributo hidden (admin-form-field define display). */
+#modal-nova-proposta [hidden] {
+    display: none !important;
+}
+
+.nova-proposta-parametros {
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    padding: var(--space-3);
+}

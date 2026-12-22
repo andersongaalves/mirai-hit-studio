@@ -9,6 +9,7 @@ const ACTION_LABELS = {
     "user.sessions_revoked": "Saiu de todos os aparelhos",
     "proposal.sent": "Proposta enviada",
     "proposal.approved": "Proposta aprovada",
+    "proposal.created_for_client": "Proposta criada pelo admin para um cliente",
     "production.status_changed": "Status da produção alterado",
     "production.producer_changed": "Produtor responsável alterado",
     "newsletter.campaign_sent": "Campanha enviada",

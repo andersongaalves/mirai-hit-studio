@@ -192,6 +192,7 @@ jobs:
                     test_servico_etapas.py \
                     test_proposta_service.py \
                     test_proposta_comercial.py \
+                    test_proposta_cliente.py \
                     test_proposta_snapshot.py \
                     test_orcamento_preco.py \
                     test_orcamento_retry_i2.py \
@@ -255,6 +256,7 @@ jobs:
                   node frontend/tests/credit_allocations.cjs
                   node frontend/tests/stage_payouts.cjs
                   node frontend/tests/producoes.cjs
+                  node frontend/tests/proposta_nova.cjs
                   node frontend/tests/financeiro_admin.cjs
                   node frontend/tests/beat_preview.cjs
                   node frontend/tests/portfolio_public.cjs
